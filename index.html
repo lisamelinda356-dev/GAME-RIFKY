@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Street Racer HD - Nuansa Asli</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #0d0e15;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            color: #fff;
+        }
+        #game-container {
+            position: relative;
+            box-shadow: 0 0 50px rgba(0, 225, 255, 0.3);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            background: #1a1a1a;
+        }
+        .ui-layer {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-size: 20px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            pointer-events: none;
+        }
+        .score-board {
+            color: #00ffcc;
+            margin-bottom: 5px;
+        }
+        .speed-board {
+            color: #ff3366;
+        }
+        #start-screen, #game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(10, 11, 20, 0.85);
+            backdrop-filter: blur(8px);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            transition: all 0.3s ease;
+        }
+        h1 {
+            font-size: 42px;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            letter-spacing: 4px;
+            background: linear-gradient(45deg, #00ffcc, #ff3366);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 0 30px rgba(0,255,204,0.3);
+        }
+        p {
+            font-size: 16px;
+            color: #a0a5c0;
+            margin-bottom: 30px;
+            text-align: center;
+            line-height: 1.5;
+        }
+        button {
+            padding: 12px 35px;
+            font-size: 18px;
+            font-weight: bold;
+            color: #fff;
+            background: linear-gradient(135deg, #ff3366, #ff6600);
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            box-shadow: 0 5px 15px rgba(255, 51, 102, 0.4);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 8px 25px rgba(255, 51, 102, 0.6);
+        }
+        .hide {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <!-- UI Nilai dan Kecepatan -->
+        <div class="ui-layer">
+            <div class="score-board">JARAK: <span id="score">0</span> m</div>
+            <div class="speed-board">KECEPATAN: <span id="speed">0</span> KM/H</div>
+        </div>
+
+        <!-- Layar Mulai -->
+        <div id="start-screen">
+            <h1>Street Racer HD</h1>
+            <p>Rasakan sensasi balapan malam nyata.<br>Gunakan tombol <b>Panah Kiri & Kanan</b> atau <b>A & D</b> untuk menghindar.</p>
+            <button id="start-btn">MULAI BALAPAN</button>
+        </div>
+
+        <!-- Layar Game Over -->
+        <div id="game-over-screen" class="hide">
+            <h1 style="background: linear-gradient(45deg, #ff3333, #ff6600); -webkit-background-clip: text;">Crashed!</h1>
+            <p>Kamu menabrak pembatas jalan atau mobil lain.<br>Total Jarak Tempuh: <span id="final-score" style="color: #00ffcc; font-weight: bold;">0</span> meter.</p>
+            <button id="restart-btn">MAIN LAGI</button>
+        </div>
+
+        <!-- Canvas Utama Game -->
+        <canvas id="gameCanvas" width="480" height="700"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Elemen UI
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const startBtn = document.getElementById('start-btn');
+        const restartBtn = document.getElementById('restart-btn');
+        const scoreTxt = document.getElementById('score');
+        const speedTxt = document.getElementById('speed');
+        const finalScoreTxt = document.getElementById('final-score');
+
+        // Status Game
+        let gameActive = false;
+        let score = 0;
+        let gameSpeed = 0;
+        let maxSpeed = 15;
+        let roadOffset = 0;
+        let sideTrees = [];
+        let enemies = [];
+        let keys = {};
+
+        // Warna & Desain Grafik HD (Nuansa Nyata Malam Hari)
+        const colors = {
+            asphalt: '#222225',
+            lineWhite: '#ffffff',
+            lineYellow: '#ffcc00',
+            grassLeft: '#0a1c0a',
+            grassRight: '#0a1c0a',
+            pembatas: '#d13434',
+            pembatasPutih: '#ffffff',
+            playerCar: '#ff2233',
+            lights: 'rgba(255, 255, 200, 0.15)'
+        };
+
+        // Karakteristik Mobil Pemain
+        const player = {
+            x: canvas.width / 2 - 25,
+            y: canvas.height - 150,
+            width: 48,
+            height: 85,
+            color: colors.playerCar,
+            speed: 6
+        };
+
+        // Jenis-jenis Musuh (Variasi Warna & Kecepatan)
+        const enemyTypes = [
+            { color: '#3355ff', speedOffset: -2, name: 'Sedan Biru' },
+            { color: '#00cc66', speedOffset: -1, name: 'Truk Hijau' },
+            { color: '#f0a000', speedOffset: 1, name: 'Taksi Kuning' },
+            { color: '#8833ff', speedOffset: 2, name: 'Sport Ungu' }
+        ];
+
+        // Event Listeners Kontrol
+        window.addEventListener('keydown', (e) => keys[e.key.toLowerCase()] = true);
+        window.addEventListener('keyup', (e) => keys[e.key.toLowerCase()] = false);
+
+        startBtn.addEventListener('click', startGame);
+        restartBtn.addEventListener('click', startGame);
+
+        function startGame() {
+            startScreen.classList.add('hide');
+            gameOverScreen.classList.add('hide');
+            
+            // Reset Variable
+            gameActive = true;
+            score = 0;
+            gameSpeed = 5;
+            player.x = canvas.width / 2 - player.width / 2;
+            enemies = [];
+            sideTrees = [];
+            
+            // Inisialisasi dekorasi pinggir jalan (pohon/lampu)
+            for(let i = 0; i < 6; i++) {
+                sideTrees.push({ y: i * 130, side: 'left' });
+                sideTrees.push({ y: i * 130, side: 'right' });
+            }
+
+            animate();
+        }
+
+        function createEnemy() {
+            if (enemies.length < 3 && Math.random() < 0.02) {
+                // Terdapat 3 jalur (lane) di jalan raya
+                const lanes = [90, 190, 290]; 
+                const selectedLane = lanes[Math.floor(Math.random() * lanes.length)];
+                
+                // Cek agar musuh tidak menumpuk di tempat yang sama saat muncul
+                if (!enemies.some(e => e.y < 150 && e.x === selectedLane)) {
+                    const type = enemyTypes[Math.floor(Math.random() * enemyTypes.length)];
+                    enemies.push({
+                        x: selectedLane,
+                        y: -100,
+                        width: 46,
+                        height: 85,
+                        color: type.color,
+                        speed: gameSpeed + type.speedOffset
+                    });
+                }
+            }
+        }
+
+        // Gambar Mobil (Efek Detail HD)
+        function drawCar(x, y, width, height, color, isPlayer = false) {
+            // Bayangan Mobil
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+            ctx.fillRect(x + 5, y + 5, width, height);
+
+            // Badan Utama Mobil
+            ctx.fillStyle = color;
+            ctx.fillRect(x, y, width, height);
+
+            // Kaca Depan (Nuansa Realistis)
+            ctx.fillStyle = '#111';
+            ctx.fillRect(x + 5, y + 18, width - 10, 15);
+            ctx.fillStyle = 'rgba(255,255,255,0.2)'; // Pantulan cahaya kaca
+            ctx.fillRect(x + 8, y + 18, (width - 16)/2, 15);
+
+            // Kaca Belakang
+            ctx.fillStyle = '#111';
+            ctx.fillRect(x + 6, y + 65, width - 12, 10);
+
+            // Ban (4 Roda)
+            ctx.fillStyle = '#000';
+            ctx.fillRect(x - 4, y + 10, 4, 15);  // Kiri Depan
+            ctx.fillRect(x + width, y + 10, 4, 15); // Kanan Depan
+            ctx.fillRect(x - 4, y + 60, 4, 15);  // Kiri Belakang
+            ctx.fillRect(x + width, y + 60, 4, 15); // Kanan Belakang
+
+            // Lampu Depan & Efek Cahayanya di Aspal
+            if (isPlayer) {
+                ctx.fillStyle = '#ffffa0';
+                ctx.fillRect(x + 4, y - 2, 8, 4);
+                ctx.fillRect(x + width - 12, y - 2, 8, 4);
+
+                // Sorotan Cahaya Malam (Glow)
+                let gradient = ctx.createLinearGradient(x, y, x, y - 80);
+                gradient.addColorStop(0, colors.lights);
+                gradient.addColorStop(1, 'transparent');
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.moveTo(x - 20, y - 80);
+                ctx.lineTo(x + width + 20, y - 80);
+                ctx.lineTo(x + width - 4, y);
+                ctx.lineTo(x + 4, y);
+                ctx.fill();
+            } else {
+                // Lampu Rem Belakang Musuh
+                ctx.fillStyle = '#ff0000';
+                ctx.fillRect(x + 4, y + height - 2, 8, 3);
+                ctx.fillRect(x + width - 12, y + height - 2, 8, 3);
+            }
+        }
+
+        function drawEnvironment() {
+            // 1. Gambar Aspal Jalan Raya Utama
+            ctx.fillStyle = colors.asphalt;
+            ctx.fillRect(70, 0, 340, canvas.height);
+
+            // 2. Bahu Jalan / Rumput Malam hari
+            ctx.fillStyle = colors.grassLeft;
+            ctx.fillRect(0, 0, 70, canvas.height);
+            ctx.fillStyle = colors.grassRight;
+            ctx.fillRect(410, 0, 70, canvas.height);
+
+            // 3. Garis Pembatas Jalan (Merah Putih Dinamis)
+            for (let i = 0; i < canvas.height + 40; i += 40) {
+                let yPos = i + (roadOffset % 40);
+                ctx.fillStyle = Math.floor((i + roadOffset)/40) % 2 === 0 ? colors.pembatas : colors.pembatasPutih;
+                ctx.fillRect(65, yPos - 40, 5, 40);
+                ctx.fillRect(410, yPos - 40, 5, 40);
+            }
+
+            // 4. Marka Jalan Tengah (Putih Putus-putus)
+            ctx.fillStyle = colors.lineWhite;
+            for (let i = 0; i < canvas.height + 80; i += 80) {
+                let yPos = i + (roadOffset % 80);
+                ctx.fillRect(180, yPos - 80, 6, 40);
+                ctx.fillRect(294, yPos - 80, 6, 40);
+            }
+
+            // 5. Menggambar Objek Pinggir Jalan (Pohon / Efek Lampu Jalan)
+            sideTrees.forEach(tree => {
+                ctx.fillStyle = '#0a2912'; // Warna Daun Gelap Malam
+                let treeX = tree.side === 'left' ? 25 : canvas.width - 45;
+                
+                // Gambar bentuk siluet pohon HD sederhana
+                ctx.beginPath();
+                ctx.arc(treeX, tree.y, 20, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Batang Pohon
+                ctx.fillStyle = '#1c1107';
+                ctx.fillRect(treeX - 4, tree.y + 15, 8, 15);
+            });
+        }
+
+        // Deteksi Tabrakan (AABB Collision Box)
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y < rect2.y + rect2.height &&
+                   rect1.y + rect1.height > rect2.y;
+        }
+
+        function gameOver() {
+            gameActive = false;
+            finalScoreTxt.innerText = Math.floor(score);
+            gameOverScreen.classList.remove('hide');
+        }
+
+        function update() {
+            if (!gameActive) return;
+
+            // Naikkan kecepatan game perlahan seiring berjalannya waktu
+            if (gameSpeed < maxSpeed) gameSpeed += 0.002;
+
+            // Pergerakan Ilusi Jalanan
+            roadOffset += gameSpeed;
+            score += gameSpeed * 0.05; // Hitung jarak tempuh
+
+            // Update Teks UI
+            scoreTxt.innerText = Math.floor(score);
+            speedTxt.innerText = Math.floor(gameSpeed * 12); // Konversi visual ke KM/H
+
+            // Pergerakan Dekorasi Pohon Latar Belakang
+            sideTrees.forEach(tree => {
+                tree.y += gameSpeed;
+                if (tree.y > canvas.height) tree.y = -30;
+            });
+
+            // Kontrol Input Player (Kiri / A dan Kanan / D)
+            if ((keys['arrowleft'] || keys['a']) && player.x > 75) {
+                player.x -= player.speed;
+            }
+            if ((keys['arrowright'] || keys['d']) && player.x < 410 - player.width) {
+                player.x += player.speed;
+            }
+
+            // Atur dan Update Mobil Musuh
+            createEnemy();
+            enemies.forEach((enemy, index) => {
+                enemy.y += enemy.speed - (gameSpeed * 0.15); // Simulasi kecepatan relatif
+
+                // Cek apakah pemain menabrak musuh
+                if (checkCollision(player, enemy)) {
+                    gameOver();
+                }
+
+                // Hapus musuh jika sudah lewat layar bawah
+                if (enemy.y > canvas.height) {
+                    enemies.splice(index, 1);
+                }
+            });
+
+            // Proteksi jika menyenggol pembatas jalan (Samping luar)
+            if (player.x <= 72 || player.x >= 408 - player.width) {
+                gameOver();
+            }
+        }
+
+        function draw() {
+            // Bersihkan Canvas tiap frame
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Gambar semua aset visual game
+            drawEnvironment();
+            
+            // Gambar semua musuh
+            enemies.forEach(enemy => {
+                drawCar(enemy.x, enemy.y, enemy.width, enemy.height, enemy.color, false);
+            });
+
+            // Gambar Mobil Utama (Player)
+            drawCar(player.x, player.y, player.width, player.height, player.color, true);
+        }
+
+        // Game Loop Utama
+        function animate() {
+            if (!gameActive) return;
+            update();
+            draw();
+            requestAnimationFrame(animate);
+        }
+    </script>
+</body>
+</html>
